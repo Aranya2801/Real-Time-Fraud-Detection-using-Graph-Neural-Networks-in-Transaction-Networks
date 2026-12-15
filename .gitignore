@@ -1,72 +1,22 @@
-# Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
+*.egg-info/
 build/
 dist/
-*.egg-info/
-.eggs/
-.env
-.venv
-env/
+.venv/
 venv/
-*.egg
+.env
 
-# ML Artifacts
-*.pkl
-*.joblib
-*.h5
-*.pt
-*.pth
-*.onnx
-models/checkpoints/
-wandb/
-mlruns/
-.dvc/cache/
+# generated
 data/
+artifacts/
+*.pt
+*.parquet
+elliptic_bitcoin_dataset/
 
-# Node.js / Frontend
-node_modules/
-.next/
-.nuxt/
-dist/
-.cache/
-*.log
-
-# Docker
-.docker/
-
-# IDE
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
 .idea/
 .vscode/
-*.swp
-*.swo
 .DS_Store
-
-# Secrets
-*.env
-*.env.local
-*.env.production
-secrets/
-*.pem
-*.key
-*.crt
-
-# Data
-datasets/*/raw/
-datasets/*/processed/
-*.csv
-*.parquet
-*.json.gz
-
-# Terraform
-.terraform/
-*.tfstate
-*.tfstate.backup
-.terraform.lock.hcl
-
-# Logs
-logs/
-*.log
