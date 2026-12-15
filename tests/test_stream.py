@@ -34,3 +34,12 @@ def test_hourly_refresh_count(small_ds):
     sc.replay(day)
     hours_with_traffic = len(np.unique((day.ts // HOUR).to_numpy()))
     assert len(sc.refresh_times) == hours_with_traffic
+
+
+def test_full_day_chunk_equals_daily_sample(small_ds):
+    import torch
+
+    d = small_ds.test_days[0]
+    a, b = small_ds.day(d), small_ds.chunk(d * DAY, (d + 1) * DAY)
+    assert torch.equal(a.x, b.x) and torch.equal(a.edge_index, b.edge_index)
+    assert np.array_equal(a.rows, b.rows) and torch.equal(a.edge_attr, b.edge_attr)

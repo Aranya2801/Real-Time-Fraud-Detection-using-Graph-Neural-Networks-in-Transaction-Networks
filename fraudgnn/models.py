@@ -10,7 +10,7 @@ Encoders:
   sage     - Hamilton et al. 2017 (mean), undirected graph
   gat      - Velickovic et al. 2018, undirected graph
   dirsage  - our variant: separate weights for in-neighbours and out-neighbours
-             (direction matters: money in vs money out), with the account's own
+             (money coming in and money going out are different signals), with the account's own
              features kept apart from neighbour aggregates and all layers
              concatenated at the end. Ideas from Dir-GNN (Rossi et al. 2023)
              and H2GCN (Zhu et al. 2020), both written for heterophilic graphs,
