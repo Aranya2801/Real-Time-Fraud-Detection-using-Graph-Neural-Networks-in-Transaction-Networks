@@ -1,6 +1,7 @@
 # Real-time fraud detection with graph neural networks
 
 [![tests](https://github.com/Aranya2801/Real-Time-Fraud-Detection-using-Graph-Neural-Networks-in-Transaction-Networks/actions/workflows/tests.yml/badge.svg)](https://github.com/Aranya2801/Real-Time-Fraud-Detection-using-Graph-Neural-Networks-in-Transaction-Networks/actions/workflows/tests.yml)
+[![live demo](https://img.shields.io/badge/live_demo-open-c2410c)](https://aranya2801.github.io/Real-Time-Fraud-Detection-using-Graph-Neural-Networks-in-Transaction-Networks/)
 
 Scoring payments as they happen, using the graph of who has paid whom over
 the last week. The repo has a transaction-network simulator with three
@@ -8,6 +9,12 @@ injected fraud patterns, leakage-free temporal features, GCN / GraphSAGE / GAT
 and a direction-aware variant, strong tabular baselines, a streaming scorer
 with a latency budget, per-alert explanations and a small FastAPI service.
 Everything runs on a laptop CPU.
+
+The [live demo](https://aranya2801.github.io/Real-Time-Fraud-Detection-using-Graph-Neural-Networks-in-Transaction-Networks/)
+plays back three test days of the streaming scorer (17.7k payments, 168 alerts)
+and shows the local graph and occlusion explanation behind each alert. The scores
+were recorded from the real model by `scripts/export_demo.py`; the page does no
+scoring of its own.
 
 The question I wanted to answer: when you give a gradient-boosted model the
 same per-account aggregates a GNN sees, what does message passing still add,
@@ -218,6 +225,7 @@ python scripts/train.py --out artifacts/sage.pt
 python scripts/train.py --snap-every 1 --out artifacts/sage_1h.pt   # ~40 min
 python scripts/stream_replay.py --models artifacts/sage.pt,artifacts/sage_1h.pt
 python scripts/demo.py                         # API + explanation example
+python scripts/export_demo.py                  # data for the browser demo in docs/
 ```
 
 The first run simulates the data and caches it in `data/` (about 20 s).
@@ -274,10 +282,11 @@ fraudgnn/
   explain.py     occlusion explanations
   api.py         FastAPI service
   elliptic.py    Elliptic loader
-scripts/         benchmark, train, stream_replay, demo, run_elliptic
+scripts/         benchmark, train, stream_replay, demo, export_demo, run_elliptic
 tests/           22 tests (causality of features, online == offline, API, ...)
 results/         tables and figures produced by the scripts
 docs/method.md   design notes and references
+docs/index.html  browser demo (GitHub Pages), reads docs/demo.json
 ```
 
 ## Limitations and next steps

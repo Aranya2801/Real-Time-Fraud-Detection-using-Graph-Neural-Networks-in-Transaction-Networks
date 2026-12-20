@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fraudgnn demo: real-time fraud scoring with GraphSAGE</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #fff; --ink: #1d1d1b; --muted: #6b6a65; --line: #e3e1da;
+    --alert: #c2410c; --alert-bg: #fff3ec; --ok: #2f6f4f; --accent: #1f4e79;
+    --mule: #c2410c; --coll: #7c3aed; --fake: #a21caf; --merch: #8a8577; --cust: #3b6ea5;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { max-width: 1180px; margin: 0 auto; padding: 28px 20px 8px; }
+  h1 { font-size: 22px; margin: 0 0 6px; font-weight: 650; }
+  header p { margin: 0; color: var(--muted); max-width: 860px; }
+  header a { color: var(--accent); }
+  main { max-width: 1180px; margin: 0 auto; padding: 12px 20px 40px; display: grid; gap: 14px;
+         grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .full { grid-column: 1 / -1; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+       margin: 0 0 10px; font-weight: 600; }
+  .controls { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; }
+  button { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 6px;
+           padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); min-width: 84px; }
+  label { color: var(--muted); font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  input[type=range] { width: 150px; accent-color: var(--ink); }
+  .clock { font-family: var(--mono); font-size: 20px; }
+  .stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-top: 14px; }
+  .stat { border-top: 1px solid var(--line); padding-top: 8px; }
+  .stat b { display: block; font: 600 20px var(--mono); }
+  .stat span { color: var(--muted); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 4px 6px; border-bottom: 1px solid #f0eee8; font-family: var(--mono); white-space: nowrap; }
+  td.num, th.num { text-align: right; }
+  tr.flag td { background: var(--alert-bg); }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: #f3f1ea; }
+  tr.sel td { background: #eef3f8 !important; }
+  .bar { display: inline-block; height: 8px; background: #d9d6cc; border-radius: 2px; vertical-align: middle; }
+  .bar i { display: block; height: 100%; border-radius: 2px; background: var(--ink); }
+  tr.flag .bar i { background: var(--alert); }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 10px; font-family: system-ui, sans-serif; }
+  .t0 { background: #eceae3; color: var(--muted); }
+  .t1 { background: #fde4d5; color: var(--mule); }
+  .t2 { background: #e0ebf6; color: var(--accent); }
+  .t3 { background: #ece3fb; color: var(--coll); }
+  .scroll { max-height: 330px; overflow-y: auto; }
+  #feed { height: 330px; overflow: hidden; }
+  .empty { color: var(--muted); font-size: 14px; padding: 20px 0; }
+  #detail { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; }
+  #graph { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 6px; background: #fcfcfa; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .hbar { display: grid; grid-template-columns: 130px 1fr 52px; gap: 8px; align-items: center;
+          font: 12px var(--mono); margin: 3px 0; }
+  .hbar .track { position: relative; height: 10px; background: #f0eee8; border-radius: 2px; }
+  .hbar .track i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+  .hbar .track .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #c9c5b9; }
+  .note { color: var(--muted); font-size: 13px; }
+  h3 { font-size: 14px; margin: 14px 0 6px; }
+  footer { max-width: 1180px; margin: 0 auto; padding: 0 20px 40px; color: var(--muted); font-size: 13px; }
+  @media (max-width: 900px) {
+    main, #detail { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(3, 1fr); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Real-time fraud scoring on a transaction graph</h1>
+  <p>Playback of the streaming GraphSAGE scorer from
+    <a href="https://github.com/Aranya2801/Real-Time-Fraud-Detection-using-Graph-Neural-Networks-in-Transaction-Networks">this repo</a>
+    on the first <span id="ndays">3</span> test days of the simulated network. Every score, latency and
+    explanation below was recorded by <code>scripts/export_demo.py</code> running the real model with a daily
+    embedding refresh; the page only plays it back. Click an alert to see why it fired.</p>
+</header>
+
+<main>
+  <section class="panel full">
+    <div class="controls">
+      <button class="primary" id="play">Play</button>
+      <span class="clock" id="clock">day 48 00:00</span>
+      <label>speed <input type="range" id="speed" min="0" max="4" step="1" value="2"> <span id="speedlbl"></span></label>
+      <label>jump to <input type="range" id="seek" min="0" max="1000" value="0"></label>
+      <label>alert threshold <input type="range" id="thr" min="0.05" max="0.99" step="0.005">
+        <span id="thrlbl" style="font-family:var(--mono)"></span></label>
+      <button id="reset">Model threshold</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="s-n">0</b><span>transactions scored</span></div>
+      <div class="stat"><b id="s-a">0</b><span>alerts</span></div>
+      <div class="stat"><b id="s-r">-</b><span>fraud caught (recall)</span></div>
+      <div class="stat"><b id="s-p">-</b><span>alerts that were fraud</span></div>
+      <div class="stat"><b id="s-f">-</b><span>legit traffic flagged</span></div>
+      <div class="stat"><b id="s-l">-</b><span>scoring p50 / p99 (ms)</span></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Incoming payments</h2>
+    <div id="feed"><table><thead><tr><th>time</th><th>from</th><th>to</th><th class="num">amount</th>
+      <th>type</th><th>score</th><th>truth</th></tr></thead><tbody id="feedrows"></tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <h2>Alerts <span id="alertcount" style="text-transform:none;letter-spacing:0"></span></h2>
+    <div class="scroll"><table><thead><tr><th>time</th><th>from</th><th>to</th><th class="num">amount</th>
+      <th class="num">score</th><th>truth</th></tr></thead><tbody id="alertrows"></tbody></table>
+      <div class="empty" id="noalerts">No alerts yet. Press play.</div></div>
+  </section>
+
+  <section class="panel full">
+    <h2>Why this alert</h2>
+    <div id="detail-empty" class="empty">Select an alert to see its local graph and the occlusion explanation.</div>
+    <div id="detail" hidden>
+      <div>
+        <svg id="graph" viewBox="0 0 640 420"></svg>
+        <div class="legend">
+          <span><i style="background:var(--cust)"></i>customer</span>
+          <span><i style="background:var(--merch)"></i>merchant</span>
+          <span><i style="background:var(--mule)"></i>mule</span>
+          <span><i style="background:var(--coll)"></i>collusion member</span>
+          <span><i style="background:var(--fake)"></i>fraudster's merchant</span>
+          <span>thick ring = sender / receiver, orange links = top links in the explanation</span>
+        </div>
+        <p class="note">Colours are the simulator's ground truth, shown for reading the picture. The model never
+          sees them. The graph is the last 7 days of payments the embeddings were built from, cut down to the
+          two accounts' neighbours.</p>
+      </div>
+      <div>
+        <div id="summary"></div>
+        <h3>Links: logit drop if removed</h3>
+        <div id="links"></div>
+        <h3>Transaction features: logit drop if set to average</h3>
+        <div id="feats"></div>
+        <p class="note">Positive = pushed the score up. Negative = argued against fraud. These are real
+          re-scores of the model on the 2-hop subgraph, one link or feature at a time.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Simulated data: 4,000 customers, 300 merchants, three injected fraud patterns (mule rings, card testing,
+  merchant collusion). Method and full results are in the
+  <a href="https://github.com/Aranya2801/Real-Time-Fraud-Detection-using-Graph-Neural-Networks-in-Transaction-Networks#readme">README</a>.
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const DAY = 86400;
+const SPEEDS = [[600, "10 min/s"], [1800, "30 min/s"], [3600, "1 h/s"], [3 * 3600, "3 h/s"], [8 * 3600, "8 h/s"]];
+const COLORS = { legit: "var(--cust)", mule: "var(--mule)", collusion: "var(--coll)", fake_merchant: "var(--fake)" };
+const TRUTH = ["legit", "mule ring", "card testing", "collusion"];
+
+let D, T, N, alertAt = new Map(), simT = 0, idx = 0, playing = false, last = 0, selected = null, thr;
+
+fetch("demo.json").then(r => r.json()).then(init);
+
+function init(data) {
+  D = data; T = data.txns; N = T.t.length;
+  data.alerts.forEach(a => alertAt.set(a.i, a));
+  thr = data.threshold;
+  $("ndays").textContent = data.days;
+  $("thr").value = thr; showThr();
+  $("speedlbl").textContent = SPEEDS[$("speed").value][1];
+  $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play";
+                              if (idx >= N) seekTo(0); last = performance.now(); };
+  $("speed").oninput = e => $("speedlbl").textContent = SPEEDS[e.target.value][1];
+  $("seek").oninput = e => seekTo(e.target.value / 1000 * D.days * DAY);
+  $("thr").oninput = e => { thr = +e.target.value; showThr(); redraw(); };
+  $("reset").onclick = () => { thr = D.threshold; $("thr").value = thr; showThr(); redraw(); };
+  requestAnimationFrame(tick);
+}
+
+function showThr() {
+  $("thrlbl").textContent = thr.toFixed(3) + (Math.abs(thr - D.threshold) < 1e-4 ? " (model)" : "");
+}
+
+function seekTo(t) {
+  simT = t; idx = 0;
+  while (idx < N && T.t[idx] <= simT) idx++;
+  redraw();
+}
+
+function tick(now) {
+  if (playing) {
+    simT += (now - last) / 1000 * SPEEDS[$("speed").value][0];
+    const before = idx;
+    while (idx < N && T.t[idx] <= simT) idx++;
+    if (idx >= N) { playing = false; $("play").textContent = "Replay"; simT = D.days * DAY; }
+    if (idx !== before) redraw(); else drawClock();
+  }
+  last = now;
+  requestAnimationFrame(tick);
+}
+
+const fmtTime = t => {
+  const d = Math.floor(t / DAY), s = t - d * DAY;
+  return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}`;
+};
+const dayOf = t => D.start_day + Math.floor(t / DAY);
+const pct = x => isFinite(x) ? (100 * x).toFixed(1) + "%" : "-";
+const tag = p => `<span class="tag t${p}">${TRUTH[p]}</span>`;
+
+function drawClock() {
+  const t = Math.min(simT, D.days * DAY - 1);
+  $("clock").textContent = `day ${dayOf(t)} ${fmtTime(t)}`;
+  $("seek").value = Math.round(simT / (D.days * DAY) * 1000);
+}
+
+function redraw() {
+  drawClock();
+  let a = 0, tp = 0, fraud = 0, fp = 0, legit = 0;
+  for (let i = 0; i < idx; i++) {
+    const f = T.pattern[i] > 0, hit = T.score[i] >= thr;
+    fraud += f; legit += !f; a += hit; tp += hit && f; fp += hit && !f;
+  }
+  $("s-n").textContent = idx.toLocaleString();
+  $("s-a").textContent = a;
+  $("s-r").textContent = fraud ? `${tp}/${fraud}` : "-";
+  $("s-p").textContent = a ? pct(tp / a) : "-";
+  $("s-f").textContent = legit ? (100 * fp / legit).toFixed(2) + "%" : "-";
+  if (idx > 0) {
+    const ms = T.ms.slice(0, idx).sort((x, y) => x - y);
+    $("s-l").textContent = `${ms[Math.floor(ms.length * .5)].toFixed(2)} / ${ms[Math.min(ms.length - 1, Math.floor(ms.length * .99))].toFixed(2)}`;
+  } else $("s-l").textContent = "-";
+
+  // feed: newest first
+  let rows = "";
+  for (let i = idx - 1; i >= Math.max(0, idx - 14); i--) rows += feedRow(i);
+  $("feedrows").innerHTML = rows;
+
+  // alerts: newest first
+  rows = ""; let n = 0;
+  for (let i = idx - 1; i >= 0; i--) {
+    if (T.score[i] < thr) continue;
+    n++;
+    if (n > 200) continue;
+    const ex = alertAt.has(i);
+    rows += `<tr class="${ex ? "click" : ""} ${selected === i ? "sel" : ""}" ${ex ? `data-i="${i}"` : ""}
+      title="${ex ? "show explanation" : "explanations were recorded only for scores above the model threshold"}">
+      <td>${dayOf(T.t[i])} ${fmtTime(T.t[i])}</td><td>${T.src[i]}</td><td>${T.dst[i]}</td>
+      <td class="num">${T.amount[i].toFixed(2)}</td><td class="num">${T.score[i].toFixed(3)}</td><td>${tag(T.pattern[i])}</td></tr>`;
+  }
+  $("alertrows").innerHTML = rows;
+  $("noalerts").hidden = n > 0;
+  $("alertcount").textContent = n ? `(${n})` : "";
+  document.querySelectorAll("#alertrows tr[data-i]").forEach(tr => tr.onclick = () => show(+tr.dataset.i));
+}
+
+function feedRow(i) {
+  const s = T.score[i], f = s >= thr;
+  return `<tr class="${f ? "flag" : ""}"><td>${fmtTime(T.t[i])}</td><td>${T.src[i]}</td><td>${T.dst[i]}</td>
+    <td class="num">${T.amount[i].toFixed(2)}</td><td>${T.p2p[i] ? "p2p" : "card"}</td>
+    <td><span class="bar" style="width:60px"><i style="width:${Math.max(2, s * 100)}%"></i></span> ${s.toFixed(3)}</td>
+    <td>${tag(T.pattern[i])}</td></tr>`;
+}
+
+function acc(v) { const a = D.accounts[v]; return a ? { kind: a[0], role: a[1] } : { kind: "c", role: "legit" }; }
+function colorOf(v) { const a = acc(v); return a.role !== "legit" ? COLORS[a.role] : a.kind === "m" ? "var(--merch)" : "var(--cust)"; }
+function name(v) {
+  const a = acc(v);
+  const kind = a.kind === "m" ? "merchant" : "customer";
+  return a.role === "legit" ? kind : `${kind}, ${a.role.replace("_", " ")}`;
+}
+
+function show(i) {
+  selected = i; redraw();
+  const a = alertAt.get(i), ex = a.explain;
+  $("detail-empty").hidden = true; $("detail").hidden = false;
+  $("summary").innerHTML = `<p style="margin:0 0 4px"><b>${T.src[i]}</b> (${name(T.src[i])}) pays
+    <b>${T.dst[i]}</b> (${name(T.dst[i])}) ${T.amount[i].toFixed(2)} by ${T.p2p[i] ? "P2P transfer" : "card"}
+    on day ${dayOf(T.t[i])} at ${fmtTime(T.t[i])}.</p>
+    <p class="note" style="margin:0">Score ${ex.score.toFixed(4)} (logit ${ex.logit.toFixed(2)}), scored in
+    ${T.ms[i].toFixed(2)} ms. Explanation computed on a 2-hop subgraph of ${ex.subgraph_nodes.toLocaleString()} accounts.
+    Ground truth: ${TRUTH[T.pattern[i]]}.</p>`;
+  const links = ex.top_links.map(l => ({ label: `${l.from} → ${l.to}`, v: l.logit_drop }));
+  bars($("links"), links);
+  bars($("feats"), ex.top_features.map(f => ({ label: f.feature, v: f.logit_drop })));
+  drawGraph(a, i);
+}
+
+function bars(el, items) {
+  const m = Math.max(0.01, ...items.map(x => Math.abs(x.v)));
+  el.innerHTML = items.map(x => {
+    const w = Math.abs(x.v) / m * 50;
+    const style = x.v >= 0 ? `left:50%;width:${w}%;background:var(--alert)` : `right:50%;width:${w}%;background:var(--ok)`;
+    return `<div class="hbar"><span>${x.label}</span><span class="track"><span class="mid"></span><i style="${style}"></i></span>
+      <span style="text-align:right">${x.v >= 0 ? "+" : ""}${x.v.toFixed(2)}</span></div>`;
+  }).join("");
+}
+
+function drawGraph(a, i) {
+  const W = 640, H = 420, src = T.src[i], dst = T.dst[i];
+  const top = new Set(a.explain.top_links.filter(l => l.logit_drop > 0).slice(0, 5).map(l => `${l.from}-${l.to}`));
+  const nodes = a.nodes.map((v, k) => ({ v, x: W / 2 + 160 * Math.cos(k * 2.4), y: H / 2 + 140 * Math.sin(k * 2.4), vx: 0, vy: 0 }));
+  const at = new Map(nodes.map((n, k) => [n.v, k]));
+  nodes[0].x = W / 2 - 70; nodes[0].y = H / 2; nodes[1].x = W / 2 + 70; nodes[1].y = H / 2;
+  const edges = a.edges.map(([s, d, c]) => ({ s: at.get(s), d: at.get(d), c, top: top.has(`${s}-${d}`) }));
+
+  // small force layout, fixed number of steps so the picture is stable
+  for (let step = 0; step < 400; step++) {
+    const cool = 1 - step / 400;
+    for (let p = 0; p < nodes.length; p++) for (let q = p + 1; q < nodes.length; q++) {
+      const A = nodes[p], B = nodes[q];
+      let dx = A.x - B.x, dy = A.y - B.y, d2 = dx * dx + dy * dy + 0.01;
+      const f = 2200 / d2, d = Math.sqrt(d2);
+      A.vx += dx / d * f; A.vy += dy / d * f; B.vx -= dx / d * f; B.vy -= dy / d * f;
+    }
+    for (const e of edges) {
+      const A = nodes[e.s], B = nodes[e.d];
+      const dx = B.x - A.x, dy = B.y - A.y, d = Math.sqrt(dx * dx + dy * dy) + 0.01, f = (d - 70) * 0.03;
+      A.vx += dx / d * f; A.vy += dy / d * f; B.vx -= dx / d * f; B.vy -= dy / d * f;
+    }
+    for (const n of nodes) {
+      n.vx += (W / 2 - n.x) * 0.004; n.vy += (H / 2 - n.y) * 0.006;
+      n.x += Math.max(-12, Math.min(12, n.vx)) * cool; n.y += Math.max(-12, Math.min(12, n.vy)) * cool;
+      n.vx *= 0.5; n.vy *= 0.5;
+      n.x = Math.max(24, Math.min(W - 24, n.x)); n.y = Math.max(24, Math.min(H - 24, n.y));
+    }
+  }
+
+  // stretch the layout to fill the box
+  const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  for (const n of nodes) {
+    n.x = 40 + (n.x - x0) / Math.max(1, x1 - x0) * (W - 80);
+    n.y = 34 + (n.y - y0) / Math.max(1, y1 - y0) * (H - 74);
+  }
+
+  let svg = `<defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0L10,5L0,10z" fill="#b9b5a9"/></marker>
+    <marker id="art" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0L10,5L0,10z" fill="#c2410c"/></marker>
+    <marker id="arn" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0L10,5L0,10z" fill="#1d1d1b"/></marker></defs>`;
+  const r = k => k < 2 ? 11 : 7;
+  const line = (A, B, rb, attrs) => {
+    const dx = B.x - A.x, dy = B.y - A.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+    return `<line x1="${A.x + dx / d * r(0) * 0}" y1="${A.y}" x2="${B.x - dx / d * (rb + 2)}" y2="${B.y - dy / d * (rb + 2)}" ${attrs}/>`;
+  };
+  for (const e of edges) {
+    const w = Math.min(4, 0.8 + Math.log2(e.c));
+    svg += line(nodes[e.s], nodes[e.d], r(e.d), e.top
+      ? `stroke="#c2410c" stroke-width="${w + 1}" marker-end="url(#art)"`
+      : `stroke="#cfcbc0" stroke-width="${w}" marker-end="url(#ar)"`);
+  }
+  // the payment being scored
+  svg += line(nodes[0], nodes[1], r(1), `stroke="#1d1d1b" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#arn)"`);
+  nodes.forEach((n, k) => {
+    svg += `<g><title>${n.v}: ${name(n.v)}</title><circle cx="${n.x}" cy="${n.y}" r="${r(k)}" fill="${colorOf(n.v)}"
+      stroke="${k < 2 ? "#1d1d1b" : "#fff"}" stroke-width="${k < 2 ? 3 : 1.5}"/>`;
+    if (k < 2 || top.size && [...top].some(t => t.split("-").includes(String(n.v))))
+      svg += `<text x="${n.x}" y="${n.y - r(k) - 5}" text-anchor="middle" font-size="11" font-family="ui-monospace,Menlo,monospace" fill="#1d1d1b">${n.v}</text>`;
+    svg += `</g>`;
+  });
+  svg += `<text x="10" y="${H - 10}" font-size="11" fill="#6b6a65">dashed = the payment being scored, ${nodes.length} accounts shown</text>`;
+  $("graph").innerHTML = svg;
+}
+</script>
+</body>
+</html>
